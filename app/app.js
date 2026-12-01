@@ -49,32 +49,42 @@ app.post(`/api/${version}/login`, (req, res) => {
   }
 });
 
-// // --- Middleware to Verify JWT ---
-// function verifyJWT(req, res, next) {
-//   const authHeader = req.headers['authorization'];
-//   const token = authHeader && authHeader.split(' ')[1]; // Bearer <token>
-//
-//   if (!token) {
-//     return res.status(401).json({ error: 'Access token missing' });
-//   }
-//
-//   jwt.verify(token, JWT_SECRET, (err, user) => {
-//     if (err) {
-//       return res.status(403).json({ error: 'Invalid or expired token' });
-//     }
-//     req.user = user; // Attach decoded payload to the request object
-//     next();
-//   });
-// }
+// --- Middleware to Verify JWT ---
+function verifyJWT(req, res, next) {
+  const authHeader = req.headers['authorization'];
+  const token = authHeader?.split(' ')[1]; // Bearer <token>
 
-// // --- Protected Route ---
-// app.get(`/api/${version}/protected-data/`, verifyJWT, (req, res) => {
-//   // req.user contains the decoded JWT data (username, dn, mail, etc.)
-//   res.json({
-//     message: 'Access granted to protected route',
-//     user: req.user
-//   });
-// });
+  if (!token) {
+    return res.status(401).json({ error: 'Access token missing' });
+  }
+
+  jwt.verify(token, JWT_SECRET, (err, user) => {
+    if (err) {
+      return res.status(403).json({ error: 'Invalid or expired token' });
+    }
+    req.user = user; // Attach decoded payload to the request object
+    next();
+  });
+}
+
+// --- Protected Routes ---
+app.get(`/api/${version}/protected-data/`, verifyJWT, (req, res) => {
+
+  // req.user contains the decoded JWT data (username, dn, mail, etc.)
+  res.json({
+    message: 'Access granted to protected route',
+    user: req.user,
+  });
+});
+
+app.get(`/api/${version}/weather/`, verifyJWT, (req, res) => {
+
+  // req.user contains the decoded JWT data (username, dn, mail, etc.)
+  res.json({
+    weather_forecast: 'perfect weather for programming',
+    user: req.user,
+  });
+});
 
 
 
