@@ -1,11 +1,20 @@
 const express = require('express');
 const jwt = require('jsonwebtoken');
+require('dotenv').config();
+
+const { Client } = require('ldapts');
 
 const app = express();
 app.use(express.json());
-const port = 3000;
 const version = 'v1';
-const JWT_SECRET = 'cs@bulme';  // don't ever do this in production!!!
+
+const PORT = process.env.PORT || 3000;
+const JWT_SECRET = process.env.JWT_SECRET;
+
+// LDAP related settings
+const LDAP_URL = process.env.LDAP_URL;
+const LDAP_BASE_DN = process.env.LDAP_BASE_DN;
+const LDAP_AUTH_PASS = process.env.LDAP_AUTH_PASS;
 
 app.get(`/api/${version}/`, (req, res) => {
   res.send('Hello World!');
@@ -23,7 +32,7 @@ app.delete(`/api/${version}/user`, (req, res) => {
   res.send('Got a DELETE request at /user');
 });
 
-app.post(`/api/${version}/login`, (req, res) => {
+app.post(`/api/${version}/login`, async (req, res) => {
   if (!req.body) {
     return res.status(400).json({ error: 'Request body missing' });
   }
@@ -35,17 +44,53 @@ app.post(`/api/${version}/login`, (req, res) => {
     );
   }
 
-  if (username === 'gerald' && password === '1234567') {
-    const payload = {
-      username,
-    }
-    const access_token = jwt.sign(payload, JWT_SECRET, { expiresIn: '1h' });
-    return res.json({
-      message: 'Authentication successful',
-      access_token,
+  const client = new Client({
+    url: LDAP_URL,
+  });
+
+  try {
+    const { searchEntries } = await client.search(LDAP_BASE_DN, {
+      filter: `(uid=${username})`,
+      scope: 'sub',
+      attributes: ['mail', 'gecos'],
     });
-  } else {
-    return res.status(401).json({ error: 'Invalid user name or password', });
+
+    if (searchEntries.length === 0) {
+      await client.unbind();
+      return res.status(401).json({ error: 'User not found' });
+    }
+
+    const userEntry = searchEntries[0];
+    console.log(`userEntry ${userEntry}`);
+    const userDN = userEntry.dn;
+
+    try {
+      await client.bind(userDN, password);
+      await client.unbind();
+
+      const payload = {
+        userDN,
+      };
+      const access_token = jwt.sign(payload, JWT_SECRET, { expiresIn: '1h' });
+      return res.json({
+        message: 'LDAP Authentication successful',
+        access_token,
+        mail: userEntry.mail,
+      });
+    } catch (bindErr) {
+      await client.unbind();
+      return res.status(401).json({ error: 'Invalid user name or password', });
+    }
+  } catch (err) {
+    try {
+      await client.unbind();
+    } catch (unbindError) {
+      return res.status(500).json({ error: 'Internal server error.', });
+    }
+    return res.status(500).json({
+      error: 'Authentication service failed.',
+      details: err.message,
+    });
   }
 });
 
@@ -88,6 +133,6 @@ app.get(`/api/${version}/weather/`, verifyJWT, (req, res) => {
 
 
 
-app.listen(port, () => {
-  console.log(`Example app listening on port ${port}`);
+app.listen(PORT, () => {
+  console.log(`Example app listening on PORT ${PORT}`);
 });
